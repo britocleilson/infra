@@ -1,42 +1,29 @@
 import time
-import psutil
-from flask import Flask, request, jsonify
+from fastapi import FastAPI
+from pydantic import BaseModel
 import os
 
-app = Flask(__name__)
+app = FastAPI(title="Message Broker")
 
-MSG_POD_NAME = os.getenv('MSG_POD_NAME', 'msg-pod')
+MSG_POD_NAME = os.getenv('MSG_POD_NAME', 'msg-service')
 messages = []
 
-@app.route('/health')
-def health():
-    return {
-        'status': 'healthy',
-        'message_count': len(messages),
-        'pod': MSG_POD_NAME
-    }
+class Message(BaseModel):
+    from_pod: str
+    cpu_usage: float | None = None
 
-@app.route('/receive', methods=['POST'])
-def receive_message():
-    """Recebe mensagens dos outros pods"""
-    data = request.json
-    messages.append({
-        'timestamp': time.time(),
-        'from': data.get('from'),
-        'cpu_usage': data.get('cpu_usage'),
-        'data': data
-    })
-    return {'status': 'received', 'total_messages': len(messages)}
+@app.get("/health")
+async def health():
+    return {"status": "healthy", "message_count": len(messages), "pod": MSG_POD_NAME}
 
-@app.route('/stats')
-def stats():
-    """Estatísticas de mensagens"""
-    cpu_usages = [msg['cpu_usage'] for msg in messages[-10:] if 'cpu_usage' in msg]
-    return {
-        'total_messages': len(messages),
-        'avg_cpu_usage': sum(cpu_usages)/len(cpu_usages) if cpu_usages else 0,
-        'pod': MSG_POD_NAME
-    }
+@app.post("/receive")
+async def receive_message(msg: Message):
+    messages.append({"timestamp": time.time(), "from": msg.from_pod, "cpu_usage": msg.cpu_usage})
+    return {"status": "received", "total_messages": len(messages)}
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8080)
+@app.get("/stats")
+async def stats():
+    recent = messages[-10:]
+    cpu_usages = [m.get("cpu_usage", 0) for m in recent]
+    avg_cpu = sum(cpu_usages) / len(cpu_usages) if cpu_usages else 0
+    return {"total_messages": len(messages), "avg_cpu_usage": round(avg_cpu, 2)}

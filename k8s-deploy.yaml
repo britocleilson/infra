@@ -1,0 +1,217 @@
+---
+# ConfigMap para nomes dos pods
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pod-names
+data:
+  CPU_POD_NAME: "cpu-service"
+  MEM_POD_NAME: "mem-service"
+  MSG_POD_NAME: "msg-service"
+
+---
+# Deployment CPU
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cpu-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cpu
+  template:
+    metadata:
+      labels:
+        app: cpu
+    spec:
+      containers:
+      - name: cpu-stressor
+        image: cleilsoncgb/autoscaling-test-cpu:latest
+        ports:
+        - containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: pod-names
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "256Mi"
+---
+# Service CPU
+apiVersion: v1
+kind: Service
+metadata:
+  name: cpu-service
+spec:
+  selector:
+    app: cpu
+  ports:
+  - port: 8080
+    targetPort: 8080
+  type: ClusterIP
+
+---
+# HPA CPU
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: cpu-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: cpu-deployment
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+
+---
+# Deployment Memory
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mem-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mem
+  template:
+    metadata:
+      labels:
+        app: mem
+    spec:
+      containers:
+      - name: mem-stressor
+        image: cleilsoncgb/autoscaling-test-mem:latest
+        ports:
+        - containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: pod-names
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "128Mi"
+          limits:
+            cpu: "200m"
+            memory: "512Mi"
+---
+# Service Memory
+apiVersion: v1
+kind: Service
+metadata:
+  name: mem-service
+spec:
+  selector:
+    app: mem
+  ports:
+  - port: 8080
+    targetPort: 8080
+  type: ClusterIP
+
+---
+# HPA Memory
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mem-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: mem-deployment
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+
+---
+# Deployment Message Broker
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: msg-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: msg
+  template:
+    metadata:
+      labels:
+        app: msg
+    spec:
+      containers:
+      - name: msg-broker
+        image: cleilsoncgb/autoscaling-test-msg:latest
+        ports:
+        - containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: pod-names
+        resources:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+---
+# Service Message Broker
+apiVersion: v1
+kind: Service
+metadata:
+  name: msg-service
+spec:
+  selector:
+    app: msg
+  ports:
+  - port: 8080
+    targetPort: 8080
+  type: ClusterIP
+
+---
+# Ingress para acesso externo
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: autoscaling-ingress
+spec:
+  rules:
+  - host: autoscaling.local
+    http:
+      paths:
+      - path: /cpu
+        pathType: Prefix
+        backend:
+          service:
+            name: cpu-service
+            port:
+              number: 8080
+      - path: /mem
+        pathType: Prefix
+        backend:
+          service:
+            name: mem-service
+            port:
+              number: 8080
+      - path: /msg
+        pathType: Prefix
+        backend:
+          service:
+            name: msg-service
+            port:
+              number: 8080
